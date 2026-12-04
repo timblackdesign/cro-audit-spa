@@ -41,10 +41,10 @@ function buildSpaAudit(id, payload, createdAt) {
     updated_at: createdAt,
     client_info: {
       aov: 0, cvr: 0,
-      store_url:       payload.store       ?? '',
+      store_url:       payload.store                  ?? '',
       audit_date:      auditDate,
-      audit_title:     '',
-      client_name:     '',
+      audit_title:     payload.clientInfo?.auditTitle ?? '',
+      client_name:     payload.clientInfo?.clientName ?? '',
       auditor_name:    '',
       shopify_theme:   '',
       monthly_revenue: 0,
