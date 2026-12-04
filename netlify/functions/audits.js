@@ -13,6 +13,46 @@ function generateId() {
   return crypto.randomBytes(6).toString('base64url');
 }
 
+function nameToId(name) {
+  return name.toLowerCase().replace(/\s+/g, '-').replace(/[^a-z0-9-]/g, '');
+}
+
+function buildSpaAudit(id, payload, createdAt) {
+  const items = {};
+  for (const r of payload.results ?? []) {
+    const itemId = nameToId(r.name);
+    items[itemId] = {
+      status:         (r.status ?? 'tbd').toLowerCase(),
+      finding:        r.finding        ?? '',
+      recommendation: r.recommendation ?? '',
+      notes:          '',
+    };
+  }
+
+  const auditDate = (payload.date ?? createdAt).slice(0, 10);
+
+  return {
+    id,
+    source: 'cli',
+    items,
+    pricing: { impl_fee: 0, audit_fee: 0, est_hours: 0, hourly_rate: 0, retainer_rate: 0, retainer_months: 3 },
+    pitch_text: '',
+    created_at: createdAt,
+    updated_at: createdAt,
+    client_info: {
+      aov: 0, cvr: 0,
+      store_url:       payload.store       ?? '',
+      audit_date:      auditDate,
+      audit_title:     '',
+      client_name:     '',
+      auditor_name:    '',
+      shopify_theme:   '',
+      monthly_revenue: 0,
+    },
+    calculator_selections: null,
+  };
+}
+
 exports.handler = async (event) => {
   if (event.httpMethod !== 'POST') {
     return { statusCode: 405, body: 'Method Not Allowed' };
@@ -41,23 +81,9 @@ exports.handler = async (event) => {
     return { statusCode: 400, body: 'Invalid JSON' };
   }
 
-  // Strip local screenshot paths — they're meaningless outside the dev's machine
-  const results = (payload.results ?? []).map(({ screenshots: _s, ...r }) => r);
-
   const id = generateId();
   const createdAt = new Date().toISOString();
-
-  const data = {
-    id,
-    source: 'cli',
-    store: payload.store,
-    collection: payload.collection ?? null,
-    product: payload.product ?? null,
-    date: payload.date ?? createdAt,
-    version: payload.version ?? null,
-    summary: payload.summary ?? {},
-    results,
-  };
+  const data = buildSpaAudit(id, payload, createdAt);
 
   const { error: insertError } = await supabase.from('audits').insert({
     id,
