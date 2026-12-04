@@ -1764,7 +1764,7 @@ function DonutChart({ pct, color, size = 52 }) {
   );
 }
 
-function AuditList({ store, onNew, onOpen, onArchive, onDuplicate, onDelete, onImport, onSaveClientInfo, user, onSignOut, theme, onToggleTheme, auditsLoading, dbError, onDismissError }) {
+function AuditList({ store, onNew, onOpen, onArchive, onDuplicate, onDelete, onImport, onSaveClientInfo, user, onSignOut, theme, onToggleTheme, auditsLoading, dbError, onDismissError, profile }) {
   const importRef = useRef(null);
   const [menuOpen, setMenuOpen] = useState(null);
   const [view, setView] = useState(() => {
@@ -1982,6 +1982,25 @@ function AuditList({ store, onNew, onOpen, onArchive, onDuplicate, onDelete, onI
                     fontFamily:'var(--font-sans)', fontSize:14, color:'var(--ink)', cursor:'pointer' }}>
                   {theme === 'dark' ? 'Light mode' : 'Dark mode'}
                 </button>
+              )}
+              {/* CLI sync key */}
+              {user && !demoMode && profile?.api_key && (
+                <div style={{ padding:'10px 14px', borderBottom:'1px solid var(--rule)' }}>
+                  <div style={{ fontFamily:'var(--font-mono)', fontSize:10, color:'var(--mute)',
+                    letterSpacing:'0.1em', textTransform:'uppercase', marginBottom:6 }}>CLI sync key</div>
+                  <div style={{ display:'flex', gap:6, alignItems:'center' }}>
+                    <code style={{ fontFamily:'var(--font-mono)', fontSize:11, color:'var(--ink)',
+                      flex:1, overflow:'hidden', textOverflow:'ellipsis', whiteSpace:'nowrap' }}>
+                      {profile.api_key}
+                    </code>
+                    <button onClick={() => navigator.clipboard.writeText(profile.api_key)}
+                      style={{ flexShrink:0, padding:'4px 8px', fontFamily:'var(--font-mono)',
+                        fontSize:10, fontWeight:600, letterSpacing:'0.08em', textTransform:'uppercase',
+                        background:'var(--ink)', color:'var(--btn-ink)', border:'none', cursor:'pointer' }}>
+                      Copy
+                    </button>
+                  </div>
+                </div>
               )}
               {/* Sign out */}
               {user && !demoMode && (
@@ -5145,7 +5164,7 @@ function App() {
     }
     setProfileLoading(true);
     _supabase.from('profiles')
-      .select('subscription_status, renews_at')
+      .select('subscription_status, renews_at, api_key')
       .eq('id', user.id)
       .single()
       .then(({ data }) => {
@@ -5474,6 +5493,7 @@ function App() {
         auditsLoading={auditsLoading}
         dbError={dbError}
         onDismissError={handleDismissError}
+        profile={profile}
       />
       {showNewAuditModal && (
         <NewAuditModal
