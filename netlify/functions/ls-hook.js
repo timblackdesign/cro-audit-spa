@@ -80,6 +80,8 @@ exports.handler = async (event) => {
           return { statusCode: 500, body: 'Could not resolve user' };
         }
 
+        const apiKey = 'tsk_' + crypto.randomBytes(16).toString('hex');
+
         const { error } = await supabase.from('profiles').upsert({
           id: userId,
           email,
@@ -87,6 +89,7 @@ exports.handler = async (event) => {
           subscription_id: subscriptionId,
           subscription_status: 'active',
           renews_at: renewsAt,
+          api_key: apiKey,
         });
         if (error) console.error('subscription_created upsert error:', error);
         break;
