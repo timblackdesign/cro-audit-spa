@@ -1,7 +1,55 @@
 'use strict';
 
-const crypto = require('crypto');
+const crypto     = require('crypto');
 const { createClient } = require('@supabase/supabase-js');
+const AUDIT_ITEMS = require('../../audit-items.json').items;
+
+const DECAY              = 0.60;
+const CVR_PRACTICAL_MAX  = 0.05;
+
+function computeRoi(failedIds, monthlyRevenue, aov, cvrRaw) {
+  const revenue = parseFloat(monthlyRevenue) || 0;
+  if (!revenue) return null;
+
+  const aovN  = parseFloat(aov)    || 85;
+  const cvr   = (parseFloat(cvrRaw) || 1.8) / 100;
+  const sessions = revenue / (aovN * cvr);
+
+  const items = failedIds
+    .map(id => AUDIT_ITEMS.find(i => i.id === id))
+    .filter(Boolean)
+    .sort((a, b) => b.lift_max - a.lift_max);
+
+  const room    = Math.max(0, (CVR_PRACTICAL_MAX - cvr) / CVR_PRACTICAL_MAX);
+  const capMult = 1.25 + room * 1.75;
+  const ceiling = Math.min(cvr * capMult, CVR_PRACTICAL_MAX);
+
+  let compMid = cvr;
+  items.forEach((item, i) => {
+    const d = Math.pow(DECAY, i);
+    compMid *= (1 + ((item.lift_min + item.lift_max) / 2) * d);
+  });
+  compMid = Math.min(compMid, ceiling);
+
+  const newRevenue      = sessions * aovN * compMid;
+  const monthlyRecovery = newRevenue - revenue;
+  const annualRecovery  = monthlyRecovery * 12;
+
+  const highCount   = items.filter(i => i.impact === 'High').length;
+  const highRatio   = items.length ? highCount / items.length : 0;
+  const suggestedPct = highRatio >= 0.5 ? 20 : highRatio >= 0.25 ? 15 : 10;
+  const suggestedFee = annualRecovery > 0 ? Math.round(annualRecovery * suggestedPct / 100) : 0;
+
+  return {
+    cvrRaw:          parseFloat(cvrRaw) || 1.8,
+    projCVRRaw:      compMid * 100,
+    monthlyRecovery,
+    annualRecovery,
+    suggestedFee,
+    suggestedPct,
+    failCount:       items.length,
+  };
+}
 
 const supabase = createClient(
   process.env.SUPABASE_URL,
@@ -40,14 +88,15 @@ function buildSpaAudit(id, payload, createdAt) {
     created_at: createdAt,
     updated_at: createdAt,
     client_info: {
-      aov: 0, cvr: 0,
-      store_url:       payload.store                  ?? '',
+      store_url:       payload.store                           ?? '',
       audit_date:      auditDate,
-      audit_title:     payload.clientInfo?.auditTitle ?? '',
-      client_name:     payload.clientInfo?.clientName ?? '',
+      audit_title:     payload.clientInfo?.auditTitle          ?? '',
+      client_name:     payload.clientInfo?.clientName          ?? '',
       auditor_name:    '',
       shopify_theme:   '',
-      monthly_revenue: 0,
+      monthly_revenue: parseFloat(payload.clientInfo?.monthlyRevenue) || 0,
+      aov:             parseFloat(payload.clientInfo?.aov)             || 0,
+      cvr:             parseFloat(payload.clientInfo?.cvr)             || 0,
     },
     calculator_selections: null,
   };
@@ -85,6 +134,13 @@ exports.handler = async (event) => {
   const createdAt = new Date().toISOString();
   const data = buildSpaAudit(id, payload, createdAt);
 
+  const failedIds = (payload.results ?? [])
+    .filter(r => r.status?.toLowerCase() === 'fail')
+    .map(r => nameToId(r.name));
+
+  const ci = payload.clientInfo ?? {};
+  const roi = computeRoi(failedIds, ci.monthlyRevenue, ci.aov, ci.cvr);
+
   const { error: insertError } = await supabase.from('audits').insert({
     id,
     user_id: profile.id,
@@ -101,6 +157,6 @@ exports.handler = async (event) => {
   return {
     statusCode: 201,
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ id, createdAt }),
+    body: JSON.stringify({ id, createdAt, ...(roi ? { roi } : {}) }),
   };
 };
